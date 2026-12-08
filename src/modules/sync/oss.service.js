@@ -403,8 +403,8 @@ async function fetchAllPages({ limit, statuses, region, maxPages, concurrency, m
 // DISMANTLED/CANCELED) → status 'terminated' + lepas dari port ODP.
 // ---------------------------------------------------------------------------
 // Port ODP dianggap tersemat hanya untuk customer berstatus 'active'.
-// Customer 'suspend' (FREEZE) / 'terminated' (DISMANTLED dkk.) dilepas.
-const PORT_RELEASE_STATUSES = ['suspend', 'terminated'];
+// Customer 'freeze' (OSS FREEZE) / 'terminated' (DISMANTLED dkk.) dilepas.
+const PORT_RELEASE_STATUSES = ['freeze', 'terminated'];
 
 async function countReconcileCandidates(activeCids) {
   if (!activeCids.length) return { removed: 0, portsToFree: 0 };
@@ -412,7 +412,7 @@ async function countReconcileCandidates(activeCids) {
     `SELECT count(*)::int AS n
        FROM public.customers
       WHERE 'oss-synced' = ANY(tags)
-        AND status IN ('active', 'suspend')
+        AND status IN ('active', 'freeze')
         AND customer_number <> ALL($1)`,
     [activeCids]
   );
@@ -437,7 +437,7 @@ async function applyReconcileRemoved(activeCids) {
        FROM (
          SELECT id FROM public.customers
           WHERE 'oss-synced' = ANY(tags)
-            AND status IN ('active', 'suspend')
+            AND status IN ('active', 'freeze')
             AND customer_number <> ALL($1)
        ) gone
       WHERE c.id = gone.id`,

@@ -18,13 +18,13 @@ const INTEGRATED_STATUSES = ['ACTIVE', 'FREEZE'];
 // tapi pemetaan tetap didefinisikan agar payload mentah dapat dibaca.
 const OSS_STATUS_MAP = {
   ACTIVE: 'active',
-  FREEZE: 'suspend',
+  FREEZE: 'freeze',
 };
 
 const DEFAULT_CUSTOMER_STATUS = 'prospect';
 
 // public.customers.status CHECK constraint.
-const CUSTOMER_STATUS_ENUM = ['prospect', 'active', 'suspend', 'inactive', 'terminated'];
+const CUSTOMER_STATUS_ENUM = ['prospect', 'active', 'freeze', 'inactive', 'terminated'];
 
 // Kategori OSS (customer_type "Retail (...)" / "B2B (...)") -> master
 // service_types Syntrix (by service_type_name). Override via env

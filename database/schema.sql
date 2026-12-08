@@ -693,7 +693,7 @@ create table if not exists public.customers (
   customer_number text,
   service_type_id uuid,
   service_type text,
-  status text not null default 'prospect' check (status in ('prospect', 'active', 'suspend', 'inactive', 'terminated')),
+  status text not null default 'prospect' check (status in ('prospect', 'active', 'freeze', 'inactive', 'terminated')),
   contact_name text,
   contact_phone text,
   email text,

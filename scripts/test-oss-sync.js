@@ -17,7 +17,7 @@ const { mapOssItem } = require('../src/modules/sync/oss.service');
 
 function testStatusMapping() {
   assert.strictEqual(mapOssStatus('ACTIVE'), 'active');
-  assert.strictEqual(mapOssStatus('FREEZE'), 'suspend');
+  assert.strictEqual(mapOssStatus('FREEZE'), 'freeze');
   assert.strictEqual(mapOssStatus('DISMANTLED'), 'terminated');
   assert.strictEqual(mapOssStatus('DISMANTLED2'), 'terminated');
   assert.strictEqual(mapOssStatus('CANCELED'), 'prospect');
