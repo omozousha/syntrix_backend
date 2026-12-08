@@ -255,6 +255,10 @@ function customerEquals(existing, row) {
 async function upsertCustomers(rows, { dryRun = false } = {}) {
   if (!rows.length) return { created: 0, updated: 0, skipped: 0 };
 
+  // A CID can repeat across pages (the OSS paging moves while scanning), so
+  // keep the last occurrence per customer_number to avoid duplicate inserts.
+  rows = [...new Map(rows.map((row) => [row.customer_number, row])).values()];
+
   const existingByNumber = new Map();
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500).map((r) => r.customer_number);

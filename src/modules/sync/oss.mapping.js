@@ -30,8 +30,8 @@ const CUSTOMER_STATUS_ENUM = ['prospect', 'active', 'suspend', 'inactive', 'term
 // service_types Syntrix (by service_type_name). Override via env
 // OSS_SERVICE_TYPE_MAP, mis. {"Retail":"Internet"}.
 const DEFAULT_SERVICE_TYPE_MAP = {
-  RETAIL: 'Internet',
-  B2B: 'Metro Ethernet',
+  RETAIL: 'Retail',
+  B2B: 'Non Retail',
 };
 
 function loadServiceTypeMap() {

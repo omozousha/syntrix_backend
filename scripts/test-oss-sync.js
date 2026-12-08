@@ -51,15 +51,15 @@ function testServiceTypeMapping() {
   assert.deepStrictEqual(parseOssCustomerType(''), { category: '', name: '' });
 
   const master = new Map([
-    ['internet', { id: 'uuid-internet', name: 'Internet' }],
-    ['metro ethernet', { id: 'uuid-metro', name: 'Metro Ethernet' }],
+    ['retail', { id: 'uuid-retail', name: 'Retail' }],
+    ['non retail', { id: 'uuid-non-retail', name: 'Non Retail' }],
   ]);
   const typeMap = loadServiceTypeMap();
   assert.deepStrictEqual(resolveOssServiceType('Retail (idPlAy)', master, typeMap), {
-    serviceTypeId: 'uuid-internet', serviceTypeName: 'Internet', ossCategory: 'Retail', ossProvider: 'idPlAy',
+    serviceTypeId: 'uuid-retail', serviceTypeName: 'Retail', ossCategory: 'Retail', ossProvider: 'idPlAy',
   });
   assert.deepStrictEqual(resolveOssServiceType('B2B (PT X)', master, typeMap), {
-    serviceTypeId: 'uuid-metro', serviceTypeName: 'Metro Ethernet', ossCategory: 'B2B', ossProvider: 'PT X',
+    serviceTypeId: 'uuid-non-retail', serviceTypeName: 'Non Retail', ossCategory: 'B2B', ossProvider: 'PT X',
   });
   // Unknown category -> unresolved (id null) but category/provider still reported.
   assert.deepStrictEqual(resolveOssServiceType('Reseller (Y)', master, typeMap), {
