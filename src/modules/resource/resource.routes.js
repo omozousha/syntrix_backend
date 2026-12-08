@@ -3303,7 +3303,12 @@ function bindResource(resourceName, config) {
   router.get('/:id/usage-check', requireRole(...config.auth.read), controller.getUsageCheck);
   router.get('/:id', requireRole(...config.auth.read), controller.getById);
   if (!config.readOnly) {
-    router.post('/', requireRole(...config.auth.write), controller.create);
+    router.post('/', requireRole(...config.auth.write), (req, _res, next) => {
+      if (config.createDisabled) {
+        return next(createHttpError(403, `Create disabled untuk ${resourceName}: data sumber dari integrasi OSS API`));
+      }
+      return controller.create(req, _res, next);
+    });
     router.patch('/:id', requireRole(...config.auth.write), controller.update);
     router.delete('/:id', requireRole(...config.auth.write), controller.remove);
     if (config.softDelete) {

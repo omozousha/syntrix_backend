@@ -26,6 +26,8 @@
     "test:master-data-uat": "node scripts/test-master-data-uat.js",
     "test:odp-ont-assignment": "node scripts/test-odp-ont-assignment.js",
     "test:master-data-validation": "node scripts/test-master-data-validation.js",
+    "test:oss-sync": "node scripts/test-oss-sync.js",
+    "sync:oss": "node scripts/sync-oss-customers.js",
     "db:init": "node scripts/init-local-db.js",
     "db:restore": "node scripts/restore-to-postgres.js"
   },

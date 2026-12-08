@@ -51,6 +51,7 @@ const RESOURCE_CONFIG = {
   customers: {
     table: 'customers',
     pk: 'id',
+    createDisabled: true, // source of truth: OSS API sync (bukan manual create)
     listFields: ['id', 'customer_id', 'customer_code', 'customer_name', 'customer_number', 'service_type_id', 'service_type', 'status', 'contact_name', 'contact_phone', 'email', 'longitude', 'latitude', 'address', 'province', 'province_id', 'city', 'city_id', 'region_id', 'pop_id', 'project_id', 'installation_date', 'tags', 'custom_fields', 'created_at', 'updated_at'],
     insertFields: ['customer_name', 'customer_number', 'service_type_id', 'service_type', 'status', 'contact_name', 'contact_phone', 'email', 'longitude', 'latitude', 'address', 'province', 'province_id', 'city', 'city_id', 'region_id', 'pop_id', 'project_id', 'installation_date', 'tags', 'custom_fields'],
     updateFields: ['customer_name', 'customer_number', 'service_type_id', 'service_type', 'status', 'contact_name', 'contact_phone', 'email', 'longitude', 'latitude', 'address', 'province', 'province_id', 'city', 'city_id', 'region_id', 'pop_id', 'project_id', 'installation_date', 'tags', 'custom_fields'],
