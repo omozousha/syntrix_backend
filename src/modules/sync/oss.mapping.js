@@ -23,6 +23,60 @@ const OSS_STATUS_MAP = {
 
 const DEFAULT_CUSTOMER_STATUS = 'prospect';
 
+// public.customers.status CHECK constraint.
+const CUSTOMER_STATUS_ENUM = ['prospect', 'active', 'suspend', 'inactive', 'terminated'];
+
+// Kategori OSS (customer_type "Retail (...)" / "B2B (...)") -> master
+// service_types Syntrix (by service_type_name). Override via env
+// OSS_SERVICE_TYPE_MAP, mis. {"Retail":"Internet"}.
+const DEFAULT_SERVICE_TYPE_MAP = {
+  RETAIL: 'Internet',
+  B2B: 'Metro Ethernet',
+};
+
+function loadServiceTypeMap() {
+  const merged = { ...DEFAULT_SERVICE_TYPE_MAP };
+  if (env.ossServiceTypeMap) {
+    try {
+      Object.assign(merged, JSON.parse(env.ossServiceTypeMap));
+    } catch (_err) {
+      console.warn('[oss] OSS_SERVICE_TYPE_MAP invalid JSON, using defaults');
+    }
+  }
+  return merged;
+}
+
+/**
+ * "Retail (idPlAy)" -> kategori "Retail"; "B2B (PT X)" -> "B2B".
+ * Tanpa tanda kurung, seluruh teks dijadikan kategori.
+ */
+function parseOssCustomerType(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return { category: '', name: '' };
+  const match = text.match(/^([^(]+?)\s*(?:\((.*)\))?$/);
+  const category = (match?.[1] || text).trim();
+  const name = (match?.[2] || '').trim();
+  return { category, name };
+}
+
+/**
+ * Resolve service type OSS ke master Syntrix.
+ * @param {string} rawCustomerType
+ * @param {Map<string,string>} serviceTypesByName  lowercased name -> { id, name }
+ * @param {Record<string,string>} serviceTypeMap
+ */
+function resolveOssServiceType(rawCustomerType, serviceTypesByName, serviceTypeMap) {
+  const { category, name } = parseOssCustomerType(rawCustomerType);
+  const targetName = serviceTypeMap[category.toUpperCase()] || serviceTypeMap[category];
+  const master = targetName ? serviceTypesByName.get(String(targetName).toLowerCase()) : null;
+  return {
+    serviceTypeId: master?.id || null,
+    serviceTypeName: master?.name || null,
+    ossCategory: category || null,
+    ossProvider: name || null,
+  };
+}
+
 // Region OSS -> region_name Syntrix. Region tanpa alias tetap dicoba lewat
 // nama langsung (lowercased) terhadap tabel public.regions.
 const DEFAULT_REGION_ALIASES = {
@@ -185,10 +239,15 @@ function resolveOssRegion(rawRegion, regionNameToId, aliases) {
 module.exports = {
   INTEGRATED_STATUSES,
   OSS_STATUS_MAP,
+  CUSTOMER_STATUS_ENUM,
   DEFAULT_REGION_ALIASES,
+  DEFAULT_SERVICE_TYPE_MAP,
   loadRegionAliases,
+  loadServiceTypeMap,
+  parseOssCustomerType,
   regionAliasesFromRegionRows,
   mapOssStatus,
   normalizeCoordinates,
   resolveOssRegion,
+  resolveOssServiceType,
 };

@@ -4,7 +4,15 @@
  * Run: npm run test:oss-sync
  */
 const assert = require('assert');
-const { mapOssStatus, resolveOssRegion, loadRegionAliases, regionAliasesFromRegionRows } = require('../src/modules/sync/oss.mapping');
+const {
+  mapOssStatus,
+  resolveOssRegion,
+  loadRegionAliases,
+  regionAliasesFromRegionRows,
+  parseOssCustomerType,
+  resolveOssServiceType,
+  loadServiceTypeMap,
+} = require('../src/modules/sync/oss.mapping');
 const { mapOssItem } = require('../src/modules/sync/oss.service');
 
 function testStatusMapping() {
@@ -35,6 +43,29 @@ function testRegionMapping() {
   // Region belum ada -> null, tapi target name tetap dilaporkan
   assert.deepStrictEqual(resolveOssRegion('KALIMANTAN_NEW', regionMap, aliases), { regionId: null, targetName: 'KALIMANTAN_NEW' });
   console.log('ok region mapping');
+}
+
+function testServiceTypeMapping() {
+  assert.deepStrictEqual(parseOssCustomerType('Retail (idPlAy)'), { category: 'Retail', name: 'idPlAy' });
+  assert.deepStrictEqual(parseOssCustomerType('B2B (PT Contoh Induk)'), { category: 'B2B', name: 'PT Contoh Induk' });
+  assert.deepStrictEqual(parseOssCustomerType(''), { category: '', name: '' });
+
+  const master = new Map([
+    ['internet', { id: 'uuid-internet', name: 'Internet' }],
+    ['metro ethernet', { id: 'uuid-metro', name: 'Metro Ethernet' }],
+  ]);
+  const typeMap = loadServiceTypeMap();
+  assert.deepStrictEqual(resolveOssServiceType('Retail (idPlAy)', master, typeMap), {
+    serviceTypeId: 'uuid-internet', serviceTypeName: 'Internet', ossCategory: 'Retail', ossProvider: 'idPlAy',
+  });
+  assert.deepStrictEqual(resolveOssServiceType('B2B (PT X)', master, typeMap), {
+    serviceTypeId: 'uuid-metro', serviceTypeName: 'Metro Ethernet', ossCategory: 'B2B', ossProvider: 'PT X',
+  });
+  // Unknown category -> unresolved (id null) but category/provider still reported.
+  assert.deepStrictEqual(resolveOssServiceType('Reseller (Y)', master, typeMap), {
+    serviceTypeId: null, serviceTypeName: null, ossCategory: 'Reseller', ossProvider: 'Y',
+  });
+  console.log('ok service type mapping');
 }
 
 function testRegionAliasesFromMasterData() {
@@ -128,6 +159,7 @@ function testItemMappingInvalidCoords() {
 testStatusMapping();
 testRegionMapping();
 testRegionAliasesFromMasterData();
+testServiceTypeMapping();
 testItemMapping();
 testItemMappingInvalidCoords();
 

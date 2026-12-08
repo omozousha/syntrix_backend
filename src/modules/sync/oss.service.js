@@ -6,10 +6,12 @@ const { insertImportJob, updateImportJob } = require('../import/import.service')
 const {
   INTEGRATED_STATUSES,
   loadRegionAliases,
+  loadServiceTypeMap,
   regionAliasesFromRegionRows,
   mapOssStatus,
   normalizeCoordinates,
   resolveOssRegion,
+  resolveOssServiceType,
 } = require('./oss.mapping');
 
 const OSS_BASE = env.ossApiBaseUrl.replace(/\/+$/, '');
@@ -47,20 +49,46 @@ async function getToken() {
   return login();
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// OSS rate-limits with 429 on parallel scans. Back off exponentially and
+// retry a bounded number of times before reporting the page as failed.
+const OSS_MAX_RETRIES = 5;
+const OSS_REQUEST_SPACING_MS = 150;
+
 async function fetchCustomersPage({ page, limit, status, region }) {
-  const token = await getToken();
   const params = { page, limit };
   if (status) params.status = status;
   if (region) params.region = region;
-  const { data } = await axios.get(`${OSS_BASE}/v1/customers/list/oldversion`, {
-    params,
-    headers: { Authorization: `Bearer ${token}` },
-    timeout: 20000,
-  });
-  if (!data?.status || !data?.data) {
-    throw new Error(`OSS customers list failed: ${data?.message || 'unknown'}`);
+
+  let lastError = null;
+  for (let attempt = 0; attempt <= OSS_MAX_RETRIES; attempt += 1) {
+    if (attempt > 0) {
+      await sleep(Math.min(15000, 1000 * 2 ** (attempt - 1)) + Math.floor(Math.random() * 500));
+    }
+    try {
+      const token = await getToken();
+      // Small spacing between requests keeps the OSS limiter happy.
+      await sleep(OSS_REQUEST_SPACING_MS);
+      const { data } = await axios.get(`${OSS_BASE}/v1/customers/list/oldversion`, {
+        params,
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: 20000,
+      });
+      if (!data?.status || !data?.data) {
+        throw new Error(`OSS customers list failed: ${data?.message || 'unknown'}`);
+      }
+      return data.data;
+    } catch (err) {
+      lastError = err;
+      const code = err.response?.status;
+      const retryable = code === 429 || code === 503 || code === 504 || !code;
+      if (!retryable) break;
+    }
   }
-  return data.data;
+  throw lastError;
 }
 
 // ---------------------------------------------------------------------------
@@ -119,9 +147,16 @@ async function resolveReferences(rows) {
   const { map: regionMap, rows: regionRows } = await resolveRegionMap();
   const aliases = loadRegionAliases(regionAliasesFromRegionRows(regionRows));
 
+  const serviceTypeRes = await dbQuery('SELECT id, service_type_name FROM public.service_types WHERE deleted_at IS NULL');
+  const serviceTypesByName = new Map(
+    serviceTypeRes.rows.map((r) => [r.service_type_name.toLowerCase(), { id: r.id, name: r.service_type_name }]),
+  );
+  const serviceTypeMap = loadServiceTypeMap();
+
   const resolved = [];
   // Raw region OSS -> jumlah customer + region target yang belum ada.
   const unresolved = new Map();
+  const unresolvedServiceTypes = new Map();
 
   for (const row of rows) {
     const { regionId, targetName } = resolveOssRegion(row.region_alias, regionMap, aliases);
@@ -131,11 +166,22 @@ async function resolveReferences(rows) {
       unresolved.set(row.region_alias, entry);
       continue;
     }
+
+    const service = resolveOssServiceType(row.service_type, serviceTypesByName, serviceTypeMap);
+    if (!service.serviceTypeId) {
+      const key = row.service_type || '(empty)';
+      unresolvedServiceTypes.set(key, (unresolvedServiceTypes.get(key) || 0) + 1);
+    }
+
     // POP matching sengaja dimatikan: relasi customer berbasis region.
     resolved.push({
       ...row,
       region_id: regionId,
       pop_id: null,
+      service_type_id: service.serviceTypeId,
+      service_type_name: service.serviceTypeName,
+      oss_service_category: service.ossCategory,
+      oss_service_provider: service.ossProvider,
     });
   }
 
@@ -147,6 +193,10 @@ async function resolveReferences(rows) {
       target_region_name: info.target_region_name,
       customer_count: info.count,
     })),
+    unresolvedServiceTypes: [...unresolvedServiceTypes.entries()].map(([type, count]) => ({
+      oss_customer_type: type,
+      customer_count: count,
+    })),
   };
 }
 
@@ -156,14 +206,23 @@ async function resolveReferences(rows) {
 function buildCustomerRow(row, existing = null) {
   const customFields = {
     ...(existing?.custom_fields || {}),
-    ...(row.oss_raw ? { oss: row.oss_raw } : {}),
+    ...(row.oss_raw
+      ? {
+          oss: {
+            ...row.oss_raw,
+            service_category: row.oss_service_category,
+            service_provider: row.oss_service_provider,
+          },
+        }
+      : {}),
   };
   const tags = Array.from(new Set([...(existing?.tags || []), 'oss-synced']));
   return {
     customer_number: row.customer_number,
     customer_name: row.customer_name,
     status: row.status,
-    service_type: row.service_type,
+    service_type_id: row.service_type_id || null,
+    service_type: row.service_type_name || null,
     region_id: row.region_id,
     pop_id: row.pop_id || null,
     address: row.address,
@@ -181,7 +240,8 @@ function customerEquals(existing, row) {
   return (
     c(existing.customer_name) === c(row.customer_name) &&
     c(existing.status) === c(row.status) &&
-    c(existing.service_type) === c(row.service_type) &&
+    c(existing.service_type_id) === c(row.service_type_id || null) &&
+    c(existing.service_type) === c(row.service_type_name || null) &&
     c(existing.region_id) === c(row.region_id) &&
     c(existing.pop_id) === c(row.pop_id || null) &&
     c(existing.address) === c(row.address) &&
@@ -199,7 +259,7 @@ async function upsertCustomers(rows, { dryRun = false } = {}) {
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500).map((r) => r.customer_number);
     const res = await dbQuery(
-      `SELECT id, customer_number, customer_name, status, service_type, region_id, pop_id,
+      `SELECT id, customer_number, customer_name, status, service_type_id, service_type, region_id, pop_id,
               address, province, city, longitude, latitude, tags, custom_fields
          FROM public.customers
         WHERE customer_number = ANY($1)`,
@@ -231,14 +291,14 @@ async function upsertCustomers(rows, { dryRun = false } = {}) {
   }
 
   const COLS =
-    `(customer_number, customer_name, status, service_type, region_id, pop_id,
+    `(customer_number, customer_name, status, service_type_id, service_type, region_id, pop_id,
       address, province, city, longitude, latitude, tags, custom_fields)`;
   const X =
-    `AS x(customer_number text, customer_name text, status text, service_type text,
+    `AS x(customer_number text, customer_name text, status text, service_type_id uuid, service_type text,
          region_id uuid, pop_id uuid, address text, province text, city text,
          longitude numeric, latitude numeric, tags text[], custom_fields jsonb)`;
   const SEL =
-    `SELECT customer_number, customer_name, status, service_type, region_id, pop_id,
+    `SELECT customer_number, customer_name, status, service_type_id, service_type, region_id, pop_id,
             address, province, city, longitude, latitude, tags, custom_fields
        FROM jsonb_to_recordset($1::jsonb) ${X}`;
 
@@ -258,12 +318,13 @@ async function upsertCustomers(rows, { dryRun = false } = {}) {
     const res = await dbQuery(
       `UPDATE public.customers c
           SET customer_name = x.customer_name, status = x.status,
-              service_type = x.service_type, region_id = x.region_id,
+              service_type_id = x.service_type_id, service_type = x.service_type,
+              region_id = x.region_id,
               pop_id = x.pop_id, address = x.address, province = x.province,
               city = x.city, longitude = x.longitude, latitude = x.latitude,
               tags = x.tags, custom_fields = x.custom_fields, updated_at = now()
          FROM jsonb_to_recordset($1::jsonb)
-              AS x(id uuid, customer_name text, status text, service_type text,
+              AS x(id uuid, customer_name text, status text, service_type_id uuid, service_type text,
                    region_id uuid, pop_id uuid, address text, province text, city text,
                    longitude numeric, latitude numeric, tags text[], custom_fields jsonb)
         WHERE c.id = x.id`,
@@ -412,7 +473,7 @@ async function syncOssCustomers(options = {}) {
   const fetch = await fetchAllPages({ limit, statuses, region, maxPages, concurrency, maxDurationMs });
 
   const mapped = fetch.items.map(mapOssItem).filter((row) => row.customer_number !== '');
-  const { rows, unresolvedRegions, unresolvedRegionDetails } = await resolveReferences(mapped);
+  const { rows, unresolvedRegions, unresolvedRegionDetails, unresolvedServiceTypes } = await resolveReferences(mapped);
 
   let created = 0;
   let updated = 0;
@@ -457,6 +518,7 @@ async function syncOssCustomers(options = {}) {
     page_errors: fetch.pageErrors,
     unresolved_regions: unresolvedRegions,
     unresolved_region_details: unresolvedRegionDetails,
+    unresolved_service_types: unresolvedServiceTypes,
     mapped_rows: rows.length,
     created,
     updated,

@@ -26,7 +26,8 @@ function arg(name, fallback = '') {
   const region = arg('region');
   const maxPages = Number(arg('max-pages', '0')) || undefined;
   const concurrency = Number(arg('concurrency', '0')) || undefined;
-  const maxDurationMs = Number(arg('max-duration-ms', '0')) || undefined;
+  // CLI runs are not time-boxed by default (unlike the HTTP endpoint).
+  const maxDurationMs = Number(arg('max-duration-ms', '0'));
   const limit = Number(arg('page-size', '0')) || undefined;
 
   console.log('[oss] starting sync', JSON.stringify({ apply, dryRun: dryRun || !apply, status, region, maxPages, concurrency, maxDurationMs, limit }));

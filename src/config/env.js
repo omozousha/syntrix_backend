@@ -102,10 +102,11 @@ const env = {
   ossApiUsername: process.env.OSS_API_USERNAME || '',
   ossApiPassword: process.env.OSS_API_PASSWORD || '',
   ossSyncPageSize: toNumber(process.env.OSS_SYNC_PAGE_SIZE, 100),
-  ossSyncConcurrency: toNumber(process.env.OSS_SYNC_CONCURRENCY, 6),
+  ossSyncConcurrency: toNumber(process.env.OSS_SYNC_CONCURRENCY, 4),
   ossSyncMaxDurationMs: toNumber(process.env.OSS_SYNC_MAX_DURATION_MS, 40000),
   ossSyncMaxPages: toNumber(process.env.OSS_SYNC_MAX_PAGES, 3000),
   ossRegionAliases: process.env.OSS_REGION_ALIASES || '',
+  ossServiceTypeMap: process.env.OSS_SERVICE_TYPE_MAP || '',
   ossSyncScheduleEnabled: toBoolean(process.env.OSS_SYNC_SCHEDULE_ENABLED, true),
   ossSyncScheduleTime: process.env.OSS_SYNC_SCHEDULE_TIME || '05:00',
   // WIB (UTC+7) = 420
