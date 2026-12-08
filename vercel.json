@@ -1,5 +1,8 @@
 {
   "installCommand": "npm install",
+  "crons": [
+    { "path": "/api/v1/sync/oss-customers-cron", "schedule": "0 22 * * *" }
+  ],
   "builds": [
     {
       "src": "app.js",

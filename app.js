@@ -12,6 +12,9 @@ const { validationRouter } = require('./src/modules/validation/validation.routes
 const { notificationRouter } = require('./src/modules/notifications/notification.routes');
 const { cableRouter } = require('./src/modules/cable/cable.routes');
 const { routingRouter } = require('./src/modules/routing/routing.routes');
+const { ossSyncRouter } = require('./src/modules/sync/oss.routes');
+const { startOssSyncScheduler } = require('./src/modules/sync/oss.scheduler');
+const { syncOssCustomers } = require('./src/modules/sync/oss.service');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -57,6 +60,7 @@ app.use('/api/v1', resourceRouter);
 app.use('/api/v1', deviceRouter);
 app.use('/api/v1/cables', cableRouter);
 app.use('/api/v1/routing', routingRouter);
+app.use('/api/v1/sync', ossSyncRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
@@ -65,6 +69,7 @@ if (process.env.VERCEL !== '1') {
   app.listen(env.port, () => {
     // Keep startup logs concise for container deployments.
     console.log(`Syntrix backend listening on port ${env.port}`);
+    startOssSyncScheduler({ syncOssCustomers });
   });
 }
 
