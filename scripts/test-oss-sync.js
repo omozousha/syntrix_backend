@@ -89,6 +89,22 @@ function testItemMappingInvalidCoords() {
   const row = mapOssItem({ cid: '1', customer_name: 'X', status: 'ACTIVE', region: 'BALI', address: { latitude: 'abc', longitude: '' } });
   assert.strictEqual(row.latitude, null);
   assert.strictEqual(row.longitude, null);
+
+  // Out-of-range values from OSS would overflow numeric(10,7).
+  const overflow = mapOssItem({
+    cid: '2', customer_name: 'Y', status: 'ACTIVE', region: 'BALI',
+    address: { latitude: '-14414.0', longitude: '2112.217839' },
+  });
+  assert.strictEqual(overflow.latitude, null);
+  assert.strictEqual(overflow.longitude, null);
+
+  // Combined "lat lon" string is non-numeric -> null.
+  const combined = mapOssItem({
+    cid: '3', customer_name: 'Z', status: 'ACTIVE', region: 'BALI',
+    address: { latitude: '-7.201369 107.886785', longitude: '107.5' },
+  });
+  assert.strictEqual(combined.latitude, null);
+  assert.strictEqual(combined.longitude, 107.5);
   console.log('ok invalid coordinate handling');
 }
 

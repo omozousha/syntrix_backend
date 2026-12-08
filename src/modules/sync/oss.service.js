@@ -65,20 +65,30 @@ async function fetchCustomersPage({ page, limit, status, region }) {
 // ---------------------------------------------------------------------------
 // Mapping OSS item -> Syntrix customer row draft.
 // ---------------------------------------------------------------------------
-function parseCoordinate(value) {
+// OSS kadang menyimpan koordinat rusak ("-7.2 107.8", "-14414", "122516180").
+// Kolom Syntrix numeric(10,7) hanya muat 3 digit integer, jadi selain
+// non-numerik, nilai di luar rentang geografis wajar juga di-null-kan.
+const COORDINATE_BOUNDS = {
+  latitude: 90,
+  longitude: 180,
+};
+
+function parseCoordinate(value, kind) {
   if (value == null) return null;
   const trimmed = String(value).trim();
   if (trimmed === '') return null;
   const num = Number(trimmed);
   if (!Number.isFinite(num)) return null;
+  const bound = COORDINATE_BOUNDS[kind];
+  if (bound != null && Math.abs(num) > bound) return null;
   return num;
 }
 
 function mapOssItem(item) {
   const rawAddress = item.address || {};
   const status = mapOssStatus(item.status);
-  const longitude = parseCoordinate(rawAddress.longitude);
-  const latitude = parseCoordinate(rawAddress.latitude);
+  const longitude = parseCoordinate(rawAddress.longitude, 'longitude');
+  const latitude = parseCoordinate(rawAddress.latitude, 'latitude');
 
   const row = {
     customer_number: String(item.cid || '').trim(),
@@ -473,7 +483,9 @@ async function syncOssCustomers(options = {}) {
     try {
       const job = await insertImportJob({
         entity_type: 'customers',
-        source_format: 'oss-api',
+        // import_jobs.source_format only allows file formats; the OSS origin
+        // is recorded in mapping_config/summary instead.
+        source_format: 'json',
         status: 'completed',
         total_rows: fetch.items.length,
         success_rows: created + updated,
