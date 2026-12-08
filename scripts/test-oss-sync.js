@@ -90,21 +90,38 @@ function testItemMappingInvalidCoords() {
   assert.strictEqual(row.latitude, null);
   assert.strictEqual(row.longitude, null);
 
-  // Out-of-range values from OSS would overflow numeric(10,7).
-  const overflow = mapOssItem({
+  // Missing decimal point -> repaired by scale, accepted only inside Indonesia.
+  const scaled = mapOssItem({
     cid: '2', customer_name: 'Y', status: 'ACTIVE', region: 'BALI',
-    address: { latitude: '-14414.0', longitude: '2112.217839' },
+    address: { latitude: '-7330276.0', longitude: '110421700' },
   });
-  assert.strictEqual(overflow.latitude, null);
-  assert.strictEqual(overflow.longitude, null);
+  assert.ok(Math.abs(scaled.latitude - -7.330276) < 1e-6);
+  assert.ok(Math.abs(scaled.longitude - 110.4217) < 1e-6);
+  assert.strictEqual(scaled.oss_raw.coordinates_auto_fixed, true);
 
-  // Combined "lat lon" string is non-numeric -> null.
-  const combined = mapOssItem({
+  // Swapped lat/lon.
+  const swapped = mapOssItem({
     cid: '3', customer_name: 'Z', status: 'ACTIVE', region: 'BALI',
-    address: { latitude: '-7.201369 107.886785', longitude: '107.5' },
+    address: { latitude: '110.4', longitude: '-7.3' },
   });
-  assert.strictEqual(combined.latitude, null);
-  assert.strictEqual(combined.longitude, 107.5);
+  assert.strictEqual(swapped.latitude, -7.3);
+  assert.strictEqual(swapped.longitude, 110.4);
+
+  // Combined "lat lon" string fills the missing counterpart.
+  const combined = mapOssItem({
+    cid: '4', customer_name: 'W', status: 'ACTIVE', region: 'BALI',
+    address: { latitude: '-7.201369 107.886785', longitude: '' },
+  });
+  assert.strictEqual(combined.latitude, -7.201369);
+  assert.strictEqual(combined.longitude, 107.886785);
+
+  // Unrepairable (outside Indonesia after every scale) -> null, never overflow.
+  const hopeless = mapOssItem({
+    cid: '5', customer_name: 'V', status: 'ACTIVE', region: 'BALI',
+    address: { latitude: '5000000000', longitude: '2112.217839' },
+  });
+  assert.strictEqual(hopeless.latitude, null);
+  assert.strictEqual(hopeless.longitude, null);
   console.log('ok invalid coordinate handling');
 }
 

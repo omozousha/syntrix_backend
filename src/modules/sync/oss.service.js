@@ -8,6 +8,7 @@ const {
   loadRegionAliases,
   regionAliasesFromRegionRows,
   mapOssStatus,
+  normalizeCoordinates,
   resolveOssRegion,
 } = require('./oss.mapping');
 
@@ -65,30 +66,15 @@ async function fetchCustomersPage({ page, limit, status, region }) {
 // ---------------------------------------------------------------------------
 // Mapping OSS item -> Syntrix customer row draft.
 // ---------------------------------------------------------------------------
-// OSS kadang menyimpan koordinat rusak ("-7.2 107.8", "-14414", "122516180").
-// Kolom Syntrix numeric(10,7) hanya muat 3 digit integer, jadi selain
-// non-numerik, nilai di luar rentang geografis wajar juga di-null-kan.
-const COORDINATE_BOUNDS = {
-  latitude: 90,
-  longitude: 180,
-};
-
-function parseCoordinate(value, kind) {
-  if (value == null) return null;
-  const trimmed = String(value).trim();
-  if (trimmed === '') return null;
-  const num = Number(trimmed);
-  if (!Number.isFinite(num)) return null;
-  const bound = COORDINATE_BOUNDS[kind];
-  if (bound != null && Math.abs(num) > bound) return null;
-  return num;
-}
-
 function mapOssItem(item) {
   const rawAddress = item.address || {};
   const status = mapOssStatus(item.status);
-  const longitude = parseCoordinate(rawAddress.longitude, 'longitude');
-  const latitude = parseCoordinate(rawAddress.latitude, 'latitude');
+  // Auto-fix koordinat kotor dari OSS mengikuti ketentuan Syntrix
+  // (numeric(10,7), lat ±90, lon ±180, repair hanya jika masuk Indonesia).
+  const { latitude, longitude, fixed: coordinatesFixed } = normalizeCoordinates(
+    rawAddress.latitude,
+    rawAddress.longitude,
+  );
 
   const row = {
     customer_number: String(item.cid || '').trim(),
@@ -112,6 +98,7 @@ function mapOssItem(item) {
       contract_end: item.contract_end ?? null,
       cid: item.cid ?? null,
       address: rawAddress,
+      coordinates_auto_fixed: coordinatesFixed,
     },
   };
   return row;

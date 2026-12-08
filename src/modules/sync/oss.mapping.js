@@ -75,6 +75,93 @@ function loadRegionAliases(dbAliases = {}) {
   return { ...merged, ...dbAliases };
 }
 
+// ---------------------------------------------------------------------------
+// Coordinate normalization.
+// Syntrix rules: customers.latitude/longitude are numeric(10,7) -> the value
+// must fit 3 integer digits, and geographically latitude is +-90, longitude
+// +-180. Speculative repairs (scaling, swap) are only accepted when the result
+// lands inside the (loose) Indonesia bounding box.
+// ---------------------------------------------------------------------------
+const COORDINATE_LIMITS = { latitude: 90, longitude: 180 };
+const INDONESIA_BOUNDS = { latitude: [-11.5, 6.5], longitude: [94.5, 141.5] };
+
+function parseNum(value) {
+  if (value == null) return null;
+  const text = String(value).trim();
+  if (text === '') return null;
+  const num = Number(text);
+  return Number.isFinite(num) ? num : null;
+}
+
+function within(value, [min, max]) {
+  return value >= min && value <= max;
+}
+
+// "-7.201369 107.886785" / "-7.2,107.8" -> [lat, lon]
+function splitPair(value) {
+  const parts = String(value == null ? '' : value).trim().split(/[\s,;]+/).filter(Boolean);
+  if (parts.length !== 2) return null;
+  const a = Number(parts[0]);
+  const b = Number(parts[1]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return [a, b];
+}
+
+// Values like "-7330276" (= -7.330276 * 1e6) or "122516180" are missing the
+// decimal point. Only accept a scale whose result is plausible in Indonesia.
+function repairScaledValue(value, kind) {
+  if (Math.abs(value) <= COORDINATE_LIMITS[kind]) return value;
+  const preferred = INDONESIA_BOUNDS[kind];
+  for (let k = 1; k <= 7; k += 1) {
+    const scaled = value / 10 ** k;
+    if (within(scaled, preferred)) return scaled;
+  }
+  return null;
+}
+
+function normalizeCoordinates(rawLatitude, rawLongitude) {
+  let latitude = parseNum(rawLatitude);
+  let longitude = parseNum(rawLongitude);
+  let fixed = false;
+
+  // Combined "lat lon" string in one field: fill the missing counterpart.
+  for (const raw of [rawLatitude, rawLongitude]) {
+    if (parseNum(raw) != null) continue;
+    const pair = splitPair(raw);
+    if (!pair) continue;
+    if (latitude == null && Math.abs(pair[0]) <= COORDINATE_LIMITS.latitude) {
+      latitude = pair[0];
+      fixed = true;
+    }
+    if (longitude == null && Math.abs(pair[1]) <= COORDINATE_LIMITS.longitude) {
+      longitude = pair[1];
+      fixed = true;
+    }
+  }
+
+  // Swapped latitude/longitude.
+  if (
+    latitude != null && longitude != null &&
+    Math.abs(latitude) > COORDINATE_LIMITS.latitude &&
+    Math.abs(latitude) <= COORDINATE_LIMITS.longitude &&
+    Math.abs(longitude) <= COORDINATE_LIMITS.latitude
+  ) {
+    [latitude, longitude] = [longitude, latitude];
+    fixed = true;
+  }
+
+  const repairedLatitude = latitude == null ? null : repairScaledValue(latitude, 'latitude');
+  const repairedLongitude = longitude == null ? null : repairScaledValue(longitude, 'longitude');
+  if (
+    (repairedLatitude != null && repairedLatitude !== latitude) ||
+    (repairedLongitude != null && repairedLongitude !== longitude)
+  ) {
+    fixed = true;
+  }
+
+  return { latitude: repairedLatitude, longitude: repairedLongitude, fixed };
+}
+
 function mapOssStatus(rawStatus) {
   const s = String(rawStatus || '').trim().toUpperCase();
   if (s.startsWith('DISMANTLED')) return 'terminated';
@@ -102,5 +189,6 @@ module.exports = {
   loadRegionAliases,
   regionAliasesFromRegionRows,
   mapOssStatus,
+  normalizeCoordinates,
   resolveOssRegion,
 };
