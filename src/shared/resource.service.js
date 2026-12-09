@@ -75,6 +75,17 @@ function buildWhereClause(config, query, auth) {
     conditions.push('1 = 0');
   }
 
+  // Customers already occupying an active ODP port are not candidate
+  // customers for another field validation.
+  if (config.table === 'customers' && String(query.without_odp_port || '').toLowerCase() === 'true') {
+    conditions.push(
+      `NOT EXISTS (SELECT 1 FROM public.device_ports odp_port
+        WHERE odp_port.customer_id = customers.id
+          AND odp_port.is_active
+          AND odp_port.deleted_at IS NULL)`
+    );
+  }
+
   if (config.softDelete) {
     const includeDeleted = String(query.include_deleted || '').toLowerCase() === 'true';
     const archivedOnly = String(query.archived_only || '').toLowerCase() === 'true';

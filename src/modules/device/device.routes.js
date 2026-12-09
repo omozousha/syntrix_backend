@@ -2,6 +2,7 @@ const express = require('express');
 const { randomUUID } = require('crypto');
 const { authenticate, requireRole } = require('../../middleware/auth.middleware');
 const { executeHasura } = require('../../config/hasura');
+const { query: dbQuery } = require('../../config/db');
 const { sendSuccess } = require('../../utils/response');
 const { createHttpError } = require('../../utils/httpError');
 const { createAuditLog } = require('../../shared/audit.service');
@@ -611,6 +612,18 @@ deviceRouter.post('/devices/:odpPortId/assign-ont', authenticate, requireRole('a
 
     await validateOdpOntPair(odpPort, ontDevice, ontPort);
 
+    if (customerId) {
+      const occupied = await dbQuery(
+        `SELECT port_id FROM public.device_ports
+          WHERE customer_id = $1 AND id <> $2 AND is_active AND deleted_at IS NULL
+          LIMIT 1`,
+        [customerId, odpPort.id]
+      );
+      if (occupied.rows.length) {
+        throw createHttpError(409, 'Customer is already assigned to another ODP port');
+      }
+    }
+
     const connId = randomUUID();
     const connection = await createDropConnection(odpPort, ontPort, connId);
 
@@ -683,6 +696,37 @@ deviceRouter.post('/devices/:odpPortId/disconnect-ont', authenticate, requireRol
     });
 
     return sendSuccess(res, { odp_port_id: odpPort.id, ont_port_id: ontPortId, ont_device_id: null }, 'ONT disconnected from ODP port successfully');
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// ── POST /devices/:odpPortId/release-customer — Release customer from ODP port, keep ONT ──
+deviceRouter.post('/devices/:odpPortId/release-customer', authenticate, requireRole('admin'), async (req, res, next) => {
+  try {
+    const odpPortId = req.params.odpPortId;
+    const odpPort = await loadPortById(odpPortId);
+    if (!odpPort) throw createHttpError(404, 'ODP port not found');
+    if (odpPort.deleted_at) throw createHttpError(400, 'Cannot release from deleted port');
+    if (!odpPort.customer_id) throw createHttpError(404, 'No customer assigned to this ODP port');
+
+    const scope = getRegionalTopologyScope(req.auth);
+    assertTopologyRegionAccess(scope, odpPort.region_id, 'You do not have access to this ODP port region');
+
+    await updatePortDirect(odpPort.id, { customer_id: null });
+
+    await createAuditLog({
+      actorUserId: req.auth.appUser.id,
+      actionName: 'release:odp-customer',
+      entityType: 'device_ports',
+      entityId: odpPort.id,
+      beforeData: { customer_id: odpPort.customer_id, ont_device_id: odpPort.ont_device_id },
+      afterData: { customer_id: null, ont_device_id: odpPort.ont_device_id },
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+
+    return sendSuccess(res, { odp_port_id: odpPort.id, customer_id: null }, 'Customer released from ODP port successfully');
   } catch (error) {
     return next(error);
   }
