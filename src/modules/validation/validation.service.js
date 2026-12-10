@@ -1336,6 +1336,8 @@ const VALID_PORT_STATUSES = new Set(['idle', 'used', 'reserved', 'down', 'mainte
 function normalizePortStatus(status) {
   if (status === undefined || status === null) return null;
   const normalized = String(status).trim().toLowerCase();
+  // Mobile app uses the short vocabulary idle/used/rusak; "rusak" persists as "down".
+  if (normalized === 'rusak') return 'down';
   if (VALID_PORT_STATUSES.has(normalized)) return normalized;
   // ponytail: legacy/unknown port status falls back to `idle` (the schema default) rather than
   // rejecting the whole approval; replace with a strict reject + request-bounce if that becomes noise.
