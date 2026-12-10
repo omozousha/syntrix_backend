@@ -29,7 +29,8 @@
     "test:oss-sync": "node scripts/test-oss-sync.js",
     "sync:oss": "node scripts/sync-oss-customers.js",
     "db:init": "node scripts/init-local-db.js",
-    "db:restore": "node scripts/restore-to-postgres.js"
+    "db:restore": "node scripts/restore-to-postgres.js",
+    "test:customer-odp-candidates": "node scripts/test-customer-odp-candidates.js"
   },
   "keywords": [],
   "author": "",
