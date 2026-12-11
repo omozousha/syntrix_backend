@@ -169,97 +169,101 @@ function parseWhereCondition(table, whereObj, params = []) {
   };
 }
 
-function extractBalanced(str, startIndex) {
-  const openChar = str[startIndex];
-  const closeChar = openChar === '{' ? '}' : ']';
-  let depth = 0;
-  let inString = false;
-  let quoteChar = '';
-
-  for (let i = startIndex; i < str.length; i++) {
-    const char = str[i];
-    if (inString) {
-      if (char === quoteChar && str[i - 1] !== '\\') {
-        inString = false;
-      }
-    } else if (char === '"' || char === "'") {
-      inString = true;
-      quoteChar = char;
-    } else if (char === openChar) {
-      depth++;
-    } else if (char === closeChar) {
-      depth--;
-      if (depth === 0) {
-        return str.substring(startIndex, i + 1);
-      }
-    }
-  }
-  return str.substring(startIndex);
-}
-
+// Minimal recursive-descent parser for GraphQL argument literals.
+// Replaces an earlier regex-to-JSON hack that silently dropped the whole
+// `where` clause whenever it could not parse it (e.g. `_or: [{...} {...}]`
+// or two fields on one line), which made filtered queries return every row.
 function parseGraphQLArguments(argStr, variables = {}) {
-  const args = {};
-  if (!argStr || !argStr.trim()) return args;
-
-  const str = argStr.trim();
+  const str = argStr || '';
   let i = 0;
 
-  while (i < str.length) {
-    const keyMatch = /^\s*([a-zA-Z0-9_]+)\s*:\s*/.exec(str.substring(i));
-    if (!keyMatch) break;
+  const skipSeparators = () => {
+    while (i < str.length && /[\s,]/.test(str[i])) i++;
+  };
 
-    const key = keyMatch[1];
-    i += keyMatch[0].length;
-
-    if (i >= str.length) break;
-
-    const nextChar = str[i];
-    if (nextChar === '{' || nextChar === '[') {
-      const block = extractBalanced(str, i);
-      i += block.length;
-      try {
-        let jsonStr = block.replace(/\$([a-zA-Z0-9_]+)/g, (_, vName) => {
-          return variables[vName] !== undefined ? JSON.stringify(variables[vName]) : 'null';
-        });
-        jsonStr = jsonStr
-          .replace(/:\s*(desc|asc)\b/gi, ':"$1"')
-          .replace(/([a-zA-Z0-9_]+)\s*:/g, '"$1":')
-          .replace(/'/g, '"')
-          .replace(/([}\]"0-9]|true|false|null)\s*\n\s*"/g, '$1,\n"');
-        args[key] = JSON.parse(jsonStr);
-      } catch (e) {
-        args[key] = block;
-      }
-    } else {
-      const valMatch = /^(\$([a-zA-Z0-9_]+)|"([^"]*)"|'([^']*)'|([0-9\.\-]+)|true|false|null)/.exec(str.substring(i));
-      if (valMatch) {
-        const [full, , varName, dqVal, sqVal, numVal] = valMatch;
-        i += full.length;
-        if (varName !== undefined) {
-          args[key] = variables[varName];
-        } else if (dqVal !== undefined) {
-          args[key] = dqVal;
-        } else if (sqVal !== undefined) {
-          args[key] = sqVal;
-        } else if (numVal !== undefined) {
-          args[key] = Number(numVal);
-        } else if (full === 'true') {
-          args[key] = true;
-        } else if (full === 'false') {
-          args[key] = false;
-        } else if (full === 'null') {
-          args[key] = null;
-        }
-      } else {
-        i++;
-      }
+  const parseValue = () => {
+    skipSeparators();
+    const char = str[i];
+    if (char === '{') return parseObject();
+    if (char === '[') return parseArray();
+    if (char === '$') {
+      const match = /^\$([a-zA-Z0-9_]+)/.exec(str.slice(i));
+      if (!match) throw new Error(`Invalid variable at position ${i}`);
+      i += match[0].length;
+      return variables[match[1]];
     }
-
-    while (i < str.length && (str[i] === ',' || str[i] === ' ' || str[i] === '\t' || str[i] === '\n' || str[i] === '\r')) {
+    if (char === '"' || char === "'") {
+      const quote = char;
       i++;
+      let value = '';
+      while (i < str.length && str[i] !== quote) {
+        if (str[i] === '\\' && i + 1 < str.length) {
+          value += str[i + 1];
+          i += 2;
+        } else {
+          value += str[i++];
+        }
+      }
+      i++;
+      return value;
     }
-  }
+    const literal = /^(true|false|null|-?[0-9]+(?:\.[0-9]+)?)/.exec(str.slice(i));
+    if (literal) {
+      i += literal[0].length;
+      if (literal[0] === 'true') return true;
+      if (literal[0] === 'false') return false;
+      if (literal[0] === 'null') return null;
+      return Number(literal[0]);
+    }
+    // Bare enum values (asc, desc, desc_nulls_last, ...) stay strings.
+    const enumMatch = /^[a-zA-Z_][a-zA-Z0-9_]*/.exec(str.slice(i));
+    if (enumMatch) {
+      i += enumMatch[0].length;
+      return enumMatch[0];
+    }
+    throw new Error(`Unexpected token at position ${i}: ${str.slice(i, i + 20)}`);
+  };
 
+  const parseObject = () => {
+    i++; // consume '{'
+    const obj = {};
+    for (;;) {
+      skipSeparators();
+      if (i >= str.length) throw new Error('Unterminated object in GraphQL arguments');
+      if (str[i] === '}') {
+        i++;
+        return obj;
+      }
+      const keyMatch = /^([a-zA-Z0-9_]+)\s*:/.exec(str.slice(i));
+      if (!keyMatch) throw new Error(`Expected key at position ${i}: ${str.slice(i, i + 20)}`);
+      i += keyMatch[0].length;
+      obj[keyMatch[1]] = parseValue();
+    }
+  };
+
+  const parseArray = () => {
+    i++; // consume '['
+    const arr = [];
+    for (;;) {
+      skipSeparators();
+      if (i >= str.length) throw new Error('Unterminated array in GraphQL arguments');
+      if (str[i] === ']') {
+        i++;
+        return arr;
+      }
+      arr.push(parseValue());
+    }
+  };
+
+  const args = {};
+  for (;;) {
+    skipSeparators();
+    if (i >= str.length) break;
+    const keyMatch = /^([a-zA-Z0-9_]+)\s*:/.exec(str.slice(i));
+    if (!keyMatch) break;
+    i += keyMatch[0].length;
+    args[keyMatch[1]] = parseValue();
+  }
   return args;
 }
 
@@ -493,6 +497,7 @@ async function ensureHasuraTableTracked() {
 
 module.exports = {
   hasuraClient: null,
+  parseGraphQLArguments,
   executeHasura,
   executeHasuraMetadata,
   executeHasuraSql,

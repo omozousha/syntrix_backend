@@ -7,6 +7,7 @@
     "start": "node app.js",
     "dev": "node --watch app.js",
     "test": "node --check app.js",
+    "test:graphql-arg-parser": "node scripts/test-graphql-arg-parser.js",
     "audit:deps": "npm audit",
     "smoke": "node scripts/smoke-test.js",
     "test:verification-single-path": "node scripts/test-verification-single-path.js",
