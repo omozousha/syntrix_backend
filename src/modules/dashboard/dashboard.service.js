@@ -244,7 +244,7 @@ async function getValidationProgress({ month, year } = {}) {
     : new Date(Date.UTC(selectedYear, 11, 31));
   const intervalStep = selectedMonth ? '1 day' : '1 month';
   const dateFormatter = selectedMonth ? 'YYYY-MM-DD' : 'YYYY-MM-01';
-  const endExpression = selectedMonth ? "p.point_date + interval '1 day'" : "p.point_date + interval '1 month'";
+  const pointEndExpression = selectedMonth ? "p.point_date + interval '1 day'" : "p.point_date + interval '1 month'";
 
   const sql = `
     with points as (
@@ -269,15 +269,13 @@ async function getValidationProgress({ month, year } = {}) {
         rt.region_name,
         to_char(p.point_date, '${dateFormatter}') as point_date,
         rt.total_devices,
-        count(distinct vr.entity_id)::int as validated_devices
+        count(distinct d.id) filter (
+          where d.validation_status = 'valid'
+            and coalesce(d.last_validation_at, d.validation_date::timestamptz) < ${pointEndExpression}
+        )::int as validated_devices
       from region_totals rt
       cross join points p
       left join public.devices d on d.region_id = rt.region_id and d.deleted_at is null
-      left join public.validation_records vr on vr.entity_type = 'device'
-        and vr.entity_id = d.id
-        and vr.status = 'valid'
-        and vr.validated_at < ${endExpression}
-        and vr.validated_at < p.point_date + interval '1 day'
       group by rt.region_id, rt.region_name, p.point_date, rt.total_devices
     )
     select
