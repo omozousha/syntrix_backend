@@ -269,7 +269,7 @@ async function getValidationProgress({ month, year } = {}) {
         rt.region_name,
         to_char(p.point_date, '${dateFormatter}') as point_date,
         rt.total_devices,
-        count(distinct d.id)::int as validated_devices
+        count(distinct vr.entity_id)::int as validated_devices
       from region_totals rt
       cross join points p
       left join public.devices d on d.region_id = rt.region_id and d.deleted_at is null
@@ -277,6 +277,7 @@ async function getValidationProgress({ month, year } = {}) {
         and vr.entity_id = d.id
         and vr.status = 'valid'
         and vr.validated_at < ${endExpression}
+        and vr.validated_at < p.point_date + interval '1 day'
       group by rt.region_id, rt.region_name, p.point_date, rt.total_devices
     )
     select
